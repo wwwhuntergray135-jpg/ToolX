@@ -2,6 +2,14 @@ package com.toolx.app;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.graphics.Color;
+import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
+import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.List;
 import android.content.res.ColorStateList;
 import android.content.res.Configuration;
 import android.content.*;
@@ -30,7 +38,7 @@ public class MainActivity extends Activity {
     private LinearLayout page;
     private SharedPreferences prefs;
     private boolean home = true, torch = false, dark = false, inSettings = false;
-    private static final String[] THEMES = {"ফোনের মতো", "লাইট", "ডার্ক"};
+    private static final String[] THEMES = {"ফোনের মতো", "লাইট", "ডার্ক", "AMOLED কালো"};
     private static final String[] COLOR_NAMES = {"সবুজ", "নীল", "বেগুনি", "কমলা"};
     private static final int[] COLORS = {0xFF00796B, 0xFF1565C0, 0xFF6A1B9A, 0xFFE65100};
     private static final String[] SIZE_NAMES = {"ছোট", "মাঝারি", "বড়"};
@@ -43,6 +51,8 @@ public class MainActivity extends Activity {
         setTheme(dark ? android.R.style.Theme_Material_NoActionBar
             : android.R.style.Theme_Material_Light_NoActionBar);
         super.onCreate(state);
+        if (prefs.getInt("theme", 0) == 3)
+            getWindow().setBackgroundDrawable(new ColorDrawable(0xFF000000));
         if (state != null && state.getBoolean("settings")) showSettings(); else showHome();
     }
 
@@ -56,7 +66,7 @@ public class MainActivity extends Activity {
     }
     private boolean wantsDark(Configuration config) {
         int choice = prefs.getInt("theme", 0);
-        if (choice != 0) return choice == 2;
+        if (choice != 0) return choice >= 2;
         return (config.uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
     }
     private int accent() { return COLORS[prefs.getInt("color", 0)]; }
@@ -79,7 +89,7 @@ public class MainActivity extends Activity {
         inSettings = false;
         // dark status bar icons on the light theme
         getWindow().getDecorView().setSystemUiVisibility(dark ? 0 : View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);
-        label(title, 28).setTextColor(accent());
+        if (title != null) label(title, 28).setTextColor(accent());
     }
     private TextView label(String text, int size) {
         TextView t = new TextView(this);
@@ -95,8 +105,12 @@ public class MainActivity extends Activity {
         b.setAllCaps(false);
         b.setTextSize(16 * scale());
         b.setTextColor(0xFFFFFFFF);
-        b.setBackgroundTintList(ColorStateList.valueOf(accent()));
-        b.setOnClickListener(v -> action.run());
+        b.setBackground(rounded(14));
+        b.setStateListAnimator(null);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.setMargins(0, dp(5), 0, dp(5));
+        b.setLayoutParams(lp);
+        b.setOnClickListener(v -> { buzz(v); action.run(); });
         page.addView(b);
         return b;
     }
@@ -125,14 +139,112 @@ public class MainActivity extends Activity {
         });
     }
 
+    private void buzz(View v) { v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY); }
+
+    /** Accent gradient with rounded corners and a touch ripple. */
+    private Drawable rounded(int radius) {
+        int c = accent();
+        int light = Color.rgb((Color.red(c) * 3 + 255) / 4, (Color.green(c) * 3 + 255) / 4,
+            (Color.blue(c) * 3 + 255) / 4);
+        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{c, light});
+        g.setCornerRadius(dp(radius));
+        return new RippleDrawable(ColorStateList.valueOf(0x55FFFFFF), g, null);
+    }
+
     // ---------- navigation ----------
+    private static final String[] ICONS = {"🧮", "📏", "🔦", "⏱️", "⏲️", "🔢", "🧾", "⚖️", "🎂", "🏷️",
+        "🎲", "🔑", "🔤", "📝", "🌾", "🪙", "📅", "🤲"};
+    private static final int[] ORDER = {14, 15, 16, 17, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13};
+
     private void showHome() {
-        newPage("ToolX");
+        newPage(null);
         home = true;
-        for (int n : new int[]{14, 15, 16, 17, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13}) {
-            if (!prefs.getBoolean("hide" + n, false)) button(TOOLS[n], () -> open(n));
-        }
+        page.setFocusableInTouchMode(true); // keeps the keyboard closed until search is tapped
+
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.VERTICAL);
+        header.setBackground(rounded(24));
+        header.setPadding(dp(20), dp(18), dp(20), dp(18));
+        page.addView(header);
+        Calendar now = Calendar.getInstance();
+        int hour = now.get(Calendar.HOUR_OF_DAY);
+        String greeting = hour >= 5 && hour < 12 ? "শুভ সকাল" : hour >= 12 && hour < 16 ? "শুভ দুপুর"
+            : hour >= 16 && hour < 18 ? "শুভ বিকাল" : hour >= 18 && hour < 20 ? "শুভ সন্ধ্যা" : "শুভ রাত্রি";
+        headerLine(header, "ToolX", 30);
+        headerLine(header, greeting, 18);
+        headerLine(header, Bd.banglaDate(now) + " বঙ্গাব্দ", 15);
+        headerLine(header, new SimpleDateFormat("EEEE, d MMMM yyyy", new Locale("bn", "BD"))
+            .format(now.getTime()), 15);
+
+        EditText search = input("🔍 টুল খুঁজুন", InputType.TYPE_CLASS_TEXT);
+        label("পিন করতে বা সরাতে কার্ড চেপে ধরে রাখুন", 13);
+        LinearLayout grid = new LinearLayout(this);
+        grid.setOrientation(LinearLayout.VERTICAL);
+        page.addView(grid);
+        fillGrid(grid, "", true);
+        onChange(search, () -> fillGrid(grid, search.getText().toString().trim(), false));
         button("⚙ সেটিংস", this::showSettings);
+    }
+    private void headerLine(LinearLayout parent, String text, int size) {
+        TextView t = new TextView(this);
+        t.setText(text);
+        t.setTextSize(size * scale());
+        t.setTextColor(0xFFFFFFFF);
+        parent.addView(t);
+    }
+    private void fillGrid(LinearLayout grid, String query, boolean animate) {
+        grid.removeAllViews();
+        List<Integer> shown = new ArrayList<>();
+        for (boolean pinned : new boolean[]{true, false})
+            for (int n : ORDER)
+                if (prefs.getBoolean("pin" + n, false) == pinned && !prefs.getBoolean("hide" + n, false)
+                        && TOOLS[n].contains(query)) shown.add(n);
+        if (shown.isEmpty()) {
+            TextView none = new TextView(this);
+            none.setText("কোনো টুল পাওয়া যায়নি");
+            grid.addView(none);
+        }
+        LinearLayout row = null;
+        for (int i = 0; i < shown.size(); i++) {
+            if (i % 2 == 0) {
+                row = new LinearLayout(this);
+                grid.addView(row);
+            }
+            View card = card(grid, shown.get(i), query);
+            row.addView(card, cell());
+            if (animate) {
+                card.setAlpha(0f);
+                card.setTranslationY(dp(24));
+                card.animate().alpha(1f).translationY(0).setStartDelay(i * 30L).setDuration(220);
+            }
+        }
+        if (shown.size() % 2 == 1) row.addView(new View(this), cell());
+    }
+    private LinearLayout.LayoutParams cell() {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -1, 1);
+        lp.setMargins(dp(5), dp(5), dp(5), dp(5));
+        return lp;
+    }
+    private View card(LinearLayout grid, int n, String query) {
+        boolean pinned = prefs.getBoolean("pin" + n, false);
+        TextView card = new TextView(this);
+        card.setText((pinned ? "📌 " : "") + ICONS[n] + "\n" + TOOLS[n]);
+        card.setTextSize(17 * scale());
+        card.setGravity(Gravity.CENTER);
+        card.setMinHeight(dp(104));
+        card.setPadding(dp(8), dp(14), dp(8), dp(14));
+        GradientDrawable shape = new GradientDrawable();
+        shape.setColor((accent() & 0x00FFFFFF) | (dark ? 0x33000000 : 0x18000000));
+        shape.setStroke(dp(1), (accent() & 0x00FFFFFF) | 0x66000000);
+        shape.setCornerRadius(dp(20));
+        card.setBackground(new RippleDrawable(ColorStateList.valueOf(0x44888888), shape, null));
+        card.setOnClickListener(v -> { buzz(v); open(n); });
+        card.setOnLongClickListener(v -> {
+            prefs.edit().putBoolean("pin" + n, !pinned).apply();
+            fillGrid(grid, query, false);
+            return true;
+        });
+        return card;
     }
     private void showSettings() {
         newPage("সেটিংস");

@@ -1,0 +1,42 @@
+<resources>
+    <style name="Green.Light" parent="">
+        <item name="colorPrimary">#00796B</item>
+        <item name="colorOnPrimary">#FFFFFF</item>
+        <item name="colorSecondary">#00796B</item>
+    </style>
+    <style name="Green.Dark" parent="">
+        <item name="colorPrimary">#80CBC4</item>
+        <item name="colorOnPrimary">#10201E</item>
+        <item name="colorSecondary">#80CBC4</item>
+    </style>
+    <style name="Blue.Light" parent="">
+        <item name="colorPrimary">#1565C0</item>
+        <item name="colorOnPrimary">#FFFFFF</item>
+        <item name="colorSecondary">#1565C0</item>
+    </style>
+    <style name="Blue.Dark" parent="">
+        <item name="colorPrimary">#90CAF9</item>
+        <item name="colorOnPrimary">#10201E</item>
+        <item name="colorSecondary">#90CAF9</item>
+    </style>
+    <style name="Purple.Light" parent="">
+        <item name="colorPrimary">#6A1B9A</item>
+        <item name="colorOnPrimary">#FFFFFF</item>
+        <item name="colorSecondary">#6A1B9A</item>
+    </style>
+    <style name="Purple.Dark" parent="">
+        <item name="colorPrimary">#CE93D8</item>
+        <item name="colorOnPrimary">#10201E</item>
+        <item name="colorSecondary">#CE93D8</item>
+    </style>
+    <style name="Orange.Light" parent="">
+        <item name="colorPrimary">#BF360C</item>
+        <item name="colorOnPrimary">#FFFFFF</item>
+        <item name="colorSecondary">#BF360C</item>
+    </style>
+    <style name="Orange.Dark" parent="">
+        <item name="colorPrimary">#FFB74D</item>
+        <item name="colorOnPrimary">#10201E</item>
+        <item name="colorSecondary">#FFB74D</item>
+    </style>
+</resources>

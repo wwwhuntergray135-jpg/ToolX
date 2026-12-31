@@ -1,7 +1,25 @@
 package com.toolx.app;
 
-import android.app.Activity;
-import android.app.AlertDialog;
+import android.content.ActivityNotFoundException;
+import android.graphics.Bitmap;
+import android.net.Uri;
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.appcompat.app.AppCompatActivity;
+import com.google.android.material.button.MaterialButton;
+import com.google.android.material.card.MaterialCardView;
+import com.google.android.material.color.DynamicColors;
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
+import com.google.android.material.materialswitch.MaterialSwitch;
+import com.google.android.material.textfield.TextInputEditText;
+import com.google.android.material.textfield.TextInputLayout;
+import com.google.zxing.BarcodeFormat;
+import com.google.zxing.EncodeHintType;
+import com.google.zxing.WriterException;
+import com.google.zxing.common.BitMatrix;
+import com.google.zxing.qrcode.QRCodeWriter;
+import com.journeyapps.barcodescanner.ScanContract;
+import com.journeyapps.barcodescanner.ScanOptions;
+import java.util.Collections;
 import android.graphics.Color;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
@@ -34,12 +52,19 @@ import java.util.Calendar;
 import java.util.GregorianCalendar;
 import java.util.Locale;
 
-public class MainActivity extends Activity {
+public class MainActivity extends AppCompatActivity {
+    private TextView scanResult;
+    private final ActivityResultLauncher<ScanOptions> scanner =
+        registerForActivityResult(new ScanContract(), result -> {
+            if (result.getContents() == null) return;
+            prefs.edit().putString("scan", result.getContents()).apply();
+            if (scanResult != null) scanResult.setText(result.getContents());
+        });
     private static final String[] TOOLS = {"ক্যালকুলেটর", "একক রূপান্তর", "টর্চ", "স্টপওয়াচ",
         "টাইমার", "গণনা যন্ত্র", "বিল ভাগ", "বিএমআই", "বয়স হিসাব", "ডিসকাউন্ট",
         "ছক্কা ও কয়েন", "পাসওয়ার্ড তৈরি", "শব্দ গণনা", "নোট",
         "জমির হিসাব", "সোনার হিসাব", "বাংলা তারিখ", "যাকাত হিসাব",
-        "কিস্তি (EMI)", "সঞ্চয় হিসাব", "বিদ্যুৎ বিল", "কম্পাস", "লেভেল মিটার", "দেনা-পাওনা"};
+        "কিস্তি (EMI)", "সঞ্চয় হিসাব", "বিদ্যুৎ বিল", "কম্পাস", "লেভেল মিটার", "দেনা-পাওনা", "QR কোড"};
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final SecureRandom random = new SecureRandom();
@@ -47,7 +72,7 @@ public class MainActivity extends Activity {
     private SharedPreferences prefs;
     private boolean home = true, torch = false, dark = false, inSettings = false;
     private static final String[] THEMES = {"ফোনের মতো", "লাইট", "ডার্ক", "AMOLED কালো"};
-    private static final String[] COLOR_NAMES = {"সবুজ", "নীল", "বেগুনি", "কমলা"};
+    private static final String[] COLOR_NAMES = {"সবুজ", "নীল", "বেগুনি", "কমলা", "ওয়ালপেপার (Android 12+)"};
     private static final int[] COLORS = {0xFF00796B, 0xFF1565C0, 0xFF6A1B9A, 0xFFE65100};
     private static final String[] SIZE_NAMES = {"ছোট", "মাঝারি", "বড়"};
     private static final float[] SIZES = {0.85f, 1f, 1.25f};
@@ -56,8 +81,7 @@ public class MainActivity extends Activity {
     @Override protected void onCreate(Bundle state) {
         prefs = getSharedPreferences("toolx", MODE_PRIVATE);
         dark = wantsDark(getResources().getConfiguration());
-        setTheme(dark ? android.R.style.Theme_Material_NoActionBar
-            : android.R.style.Theme_Material_Light_NoActionBar);
+        applyTheme();
         super.onCreate(state);
         if (prefs.getInt("theme", 0) == 3)
             getWindow().setBackgroundDrawable(new ColorDrawable(0xFF000000));
@@ -77,7 +101,21 @@ public class MainActivity extends Activity {
         if (choice != 0) return choice >= 2;
         return (config.uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
     }
-    private int accent() { return COLORS[prefs.getInt("color", 0)]; }
+    private int accent() {
+        int i = prefs.getInt("color", 0);
+        if (i < COLORS.length) return COLORS[i];
+        return Build.VERSION.SDK_INT >= 31 ? getColor(android.R.color.system_accent1_600) : COLORS[0];
+    }
+    private void applyTheme() {
+        setTheme(dark ? com.google.android.material.R.style.Theme_Material3_Dark_NoActionBar
+            : com.google.android.material.R.style.Theme_Material3_Light_NoActionBar);
+        int i = prefs.getInt("color", 0);
+        if (i >= COLORS.length) { DynamicColors.applyToActivityIfAvailable(this); return; }
+        int[][] overlays = {
+            {R.style.Green_Light, R.style.Blue_Light, R.style.Purple_Light, R.style.Orange_Light},
+            {R.style.Green_Dark, R.style.Blue_Dark, R.style.Purple_Dark, R.style.Orange_Dark}};
+        getTheme().applyStyle(overlays[dark ? 1 : 0][i], true);
+    }
     private float scale() { return SIZES[prefs.getInt("size", 1)]; }
 
     // ---------- helpers ----------
@@ -88,6 +126,7 @@ public class MainActivity extends Activity {
         setTorch(false);
         stopSensor();
         sensorListener = null;
+        scanResult = null;
         getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         ScrollView scroll = new ScrollView(this);
         scroll.setFitsSystemWindows(true);
@@ -110,25 +149,23 @@ public class MainActivity extends Activity {
         return t;
     }
     private Button button(String text, Runnable action) {
-        Button b = new Button(this);
+        MaterialButton b = new MaterialButton(this);
         b.setText(text);
-        b.setAllCaps(false);
         b.setTextSize(16 * scale());
-        b.setTextColor(0xFFFFFFFF);
-        b.setBackground(rounded(14));
-        b.setStateListAnimator(null);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-        lp.setMargins(0, dp(5), 0, dp(5));
-        b.setLayoutParams(lp);
         b.setOnClickListener(v -> { buzz(v); action.run(); });
-        page.addView(b);
+        page.addView(b, new LinearLayout.LayoutParams(-1, -2));
         return b;
     }
     private EditText input(String hint, int type) {
-        EditText e = new EditText(this);
-        e.setHint(hint);
+        TextInputLayout box = new TextInputLayout(this, null,
+            com.google.android.material.R.attr.textInputOutlinedStyle);
+        box.setHint(hint);
+        TextInputEditText e = new TextInputEditText(box.getContext());
         e.setInputType(type);
-        page.addView(e);
+        box.addView(e);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.setMargins(0, dp(6), 0, dp(6));
+        page.addView(box, lp);
         return e;
     }
     private EditText number(String hint) {
@@ -164,8 +201,8 @@ public class MainActivity extends Activity {
     // ---------- navigation ----------
     private static final String[] ICONS = {"🧮", "📏", "🔦", "⏱️", "⏲️", "🔢", "🧾", "⚖️", "🎂", "🏷️",
         "🎲", "🔑", "🔤", "📝", "🌾", "🪙", "📅", "🤲",
-        "🏦", "💰", "💡", "🧭", "📐", "📒"};
-    private static final int[] ORDER = {23, 20, 18, 19, 14, 15, 16, 17, 21, 22, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13};
+        "🏦", "💰", "💡", "🧭", "📐", "📒", "🔳"};
+    private static final int[] ORDER = {24, 23, 20, 18, 19, 14, 15, 16, 17, 21, 22, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13};
 
     private void showHome() {
         newPage(null);
@@ -238,17 +275,15 @@ public class MainActivity extends Activity {
     }
     private View card(LinearLayout grid, int n, String query) {
         boolean pinned = prefs.getBoolean("pin" + n, false);
-        TextView card = new TextView(this);
-        card.setText((pinned ? "📌 " : "") + ICONS[n] + "\n" + TOOLS[n]);
-        card.setTextSize(17 * scale());
-        card.setGravity(Gravity.CENTER);
-        card.setMinHeight(dp(104));
-        card.setPadding(dp(8), dp(14), dp(8), dp(14));
-        GradientDrawable shape = new GradientDrawable();
-        shape.setColor((accent() & 0x00FFFFFF) | (dark ? 0x33000000 : 0x18000000));
-        shape.setStroke(dp(1), (accent() & 0x00FFFFFF) | 0x66000000);
-        shape.setCornerRadius(dp(20));
-        card.setBackground(new RippleDrawable(ColorStateList.valueOf(0x44888888), shape, null));
+        MaterialCardView card = new MaterialCardView(this);
+        card.setRadius(dp(20));
+        TextView text = new TextView(this);
+        text.setText((pinned ? "📌 " : "") + ICONS[n] + "\n" + TOOLS[n]);
+        text.setTextSize(17 * scale());
+        text.setGravity(Gravity.CENTER);
+        text.setMinHeight(dp(104));
+        text.setPadding(dp(8), dp(14), dp(8), dp(14));
+        card.addView(text, new FrameLayout.LayoutParams(-1, -1, Gravity.CENTER));
         card.setOnClickListener(v -> { buzz(v); open(n); });
         card.setOnLongClickListener(v -> {
             prefs.edit().putBoolean("pin" + n, !pinned).apply();
@@ -267,7 +302,7 @@ public class MainActivity extends Activity {
         label("হোম স্ক্রিনে যেসব টুল দেখাবে", 18);
         for (int i = 0; i < TOOLS.length; i++) {
             final int n = i;
-            CheckBox box = new CheckBox(this);
+            MaterialSwitch box = new MaterialSwitch(this);
             box.setText(TOOLS[n]);
             box.setTextSize(16 * scale());
             box.setChecked(!prefs.getBoolean("hide" + n, false));
@@ -277,7 +312,7 @@ public class MainActivity extends Activity {
     }
     private void choice(String title, String key, int fallback, String[] names) {
         label(title + ": " + names[prefs.getInt(key, fallback)], 18);
-        button(title + " বদলান", () -> new AlertDialog.Builder(this)
+        button(title + " বদলান", () -> new MaterialAlertDialogBuilder(this)
             .setTitle(title)
             .setSingleChoiceItems(names, prefs.getInt(key, fallback), (dialog, which) -> {
                 prefs.edit().putInt(key, which).apply();
@@ -313,7 +348,8 @@ public class MainActivity extends Activity {
             case 20: electricity(); break;
             case 21: compass(); break;
             case 22: level(); break;
-            default: ledger();
+            case 23: ledger(); break;
+            default: qr();
         }
     }
     @Override public void onBackPressed() {
@@ -333,7 +369,8 @@ public class MainActivity extends Activity {
         page.addView(grid);
         int width = (getResources().getDisplayMetrics().widthPixels - dp(32)) / 4;
         for (String key : "C ( ) / 7 8 9 * 4 5 6 - 1 2 3 + 0 . % = ⌫".split(" ")) {
-            Button b = new Button(this);
+            MaterialButton b = new MaterialButton(this);
+            b.setPadding(0, 0, 0, 0);
             b.setText(key);
             b.setTextSize(20);
             b.setOnClickListener(v -> {
@@ -818,7 +855,7 @@ public class MainActivity extends Activity {
             row.setText(describe(o) + "   ✕");
             row.setTextSize(17 * scale());
             row.setPadding(0, dp(12), 0, dp(12));
-            row.setOnClickListener(v -> new AlertDialog.Builder(this)
+            row.setOnClickListener(v -> new MaterialAlertDialogBuilder(this)
                 .setMessage("এই হিসাবটি মুছবেন?\n" + describe(o))
                 .setPositiveButton("মুছুন", (d, w) -> {
                     JSONArray current = entries();
@@ -830,5 +867,58 @@ public class MainActivity extends Activity {
             list.addView(row);
         }
         total.setText("মোট পাবো: " + money(get) + " টাকা\nমোট দেবো: " + money(give) + " টাকা");
+    }
+
+    // ---------- QR ----------
+    private void qr() {
+        button("📷 QR স্ক্যান করুন", () -> scanner.launch(new ScanOptions()
+            .setDesiredBarcodeFormats(ScanOptions.QR_CODE)
+            .setPrompt("QR কোডটি ফ্রেমের ভেতরে রাখুন")
+            .setBeepEnabled(false)
+            .setOrientationLocked(false)));
+        scanResult = label(prefs.getString("scan", ""), 18);
+        scanResult.setTextIsSelectable(true);
+        button("কপি", () -> {
+            if (scanResult.length() == 0) return;
+            ((ClipboardManager) getSystemService(CLIPBOARD_SERVICE))
+                .setPrimaryClip(ClipData.newPlainText("qr", scanResult.getText()));
+        });
+        button("লিংক খুলুন", () -> {
+            String link = scanResult.getText().toString().trim();
+            String lower = link.toLowerCase(Locale.ROOT);
+            if (!lower.startsWith("https://") && !lower.startsWith("http://")) {
+                Toast.makeText(this, "এটি কোনো ওয়েব লিংক নয়", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            new MaterialAlertDialogBuilder(this)
+                .setMessage("এই লিংকটি খুলবেন?\n\n" + link)
+                .setPositiveButton("খুলুন", (d, w) -> {
+                    try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(link))); }
+                    catch (ActivityNotFoundException e) {
+                        Toast.makeText(this, "ব্রাউজার পাওয়া যায়নি", Toast.LENGTH_SHORT).show();
+                    }
+                })
+                .setNegativeButton("থাক", null).show();
+        });
+        label("নিজের QR তৈরি করুন", 20);
+        EditText text = input("লেখা বা লিংক", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+        ImageView image = new ImageView(this);
+        button("QR তৈরি করুন", () -> {
+            String value = text.getText().toString();
+            if (value.isEmpty()) return;
+            try {
+                BitMatrix m = new QRCodeWriter().encode(value, BarcodeFormat.QR_CODE, 600, 600,
+                    Collections.singletonMap(EncodeHintType.CHARACTER_SET, "UTF-8"));
+                int w = m.getWidth(), h = m.getHeight();
+                int[] pixels = new int[w * h];
+                for (int y = 0; y < h; y++)
+                    for (int x = 0; x < w; x++) pixels[y * w + x] = m.get(x, y) ? Color.BLACK : Color.WHITE;
+                image.setImageBitmap(Bitmap.createBitmap(pixels, w, h, Bitmap.Config.ARGB_8888));
+            } catch (WriterException e) {
+                Toast.makeText(this, "লেখাটি অনেক বড়", Toast.LENGTH_SHORT).show();
+            }
+        });
+        image.setAdjustViewBounds(true);
+        page.addView(image);
     }
 }

@@ -1,14 +1,43 @@
 plugins { id 'com.android.application' }
+
+def keystore = file('release.jks') // created by the workflow from a private GitHub secret
+
 android {
     namespace 'com.toolx.app'
     compileSdk 35
     defaultConfig {
         applicationId "com.toolx.app"
-        minSdk 23
+        minSdk 24
         targetSdk 35
-        versionCode 5
-        versionName "1.4"
+        versionCode 6
+        versionName "1.5"
+        resourceConfigurations += ['en', 'bn']
     }
-    buildTypes { release { minifyEnabled true; shrinkResources true } }
+    signingConfigs {
+        release {
+            if (keystore.exists()) {
+                storeFile keystore
+                storePassword "toolx-release"
+                keyAlias "toolx"
+                keyPassword "toolx-release"
+            }
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt')
+            signingConfig keystore.exists() ? signingConfigs.release : signingConfigs.debug
+        }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+}
+dependencies {
+    implementation 'com.google.android.material:material:1.12.0'
+    implementation 'com.journeyapps:zxing-android-embedded:4.3.0'
 }
 tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }

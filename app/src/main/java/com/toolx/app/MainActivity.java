@@ -57,8 +57,8 @@ public class MainActivity extends AppCompatActivity {
     private final ActivityResultLauncher<ScanOptions> scanner =
         registerForActivityResult(new ScanContract(), result -> {
             if (result.getContents() == null) return;
-            prefs.edit().putString("scan", result.getContents()).apply();
-            if (scanResult != null) scanResult.setText(result.getContents());
+            this.prefs.edit().putString("scan", result.getContents()).apply();
+            if (this.scanResult != null) this.scanResult.setText(result.getContents());
         });
     private static final String[] TOOLS = {"ক্যালকুলেটর", "একক রূপান্তর", "টর্চ", "স্টপওয়াচ",
         "টাইমার", "গণনা যন্ত্র", "বিল ভাগ", "বিএমআই", "বয়স হিসাব", "ডিসকাউন্ট",

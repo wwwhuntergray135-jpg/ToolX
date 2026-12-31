@@ -8,6 +8,13 @@ import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
 import java.text.SimpleDateFormat;
+import android.hardware.Sensor;
+import android.hardware.SensorEvent;
+import android.hardware.SensorEventListener;
+import android.hardware.SensorManager;
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
 import java.util.ArrayList;
 import java.util.List;
 import android.content.res.ColorStateList;
@@ -31,7 +38,8 @@ public class MainActivity extends Activity {
     private static final String[] TOOLS = {"ক্যালকুলেটর", "একক রূপান্তর", "টর্চ", "স্টপওয়াচ",
         "টাইমার", "গণনা যন্ত্র", "বিল ভাগ", "বিএমআই", "বয়স হিসাব", "ডিসকাউন্ট",
         "ছক্কা ও কয়েন", "পাসওয়ার্ড তৈরি", "শব্দ গণনা", "নোট",
-        "জমির হিসাব", "সোনার হিসাব", "বাংলা তারিখ", "যাকাত হিসাব"};
+        "জমির হিসাব", "সোনার হিসাব", "বাংলা তারিখ", "যাকাত হিসাব",
+        "কিস্তি (EMI)", "সঞ্চয় হিসাব", "বিদ্যুৎ বিল", "কম্পাস", "লেভেল মিটার", "দেনা-পাওনা"};
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final SecureRandom random = new SecureRandom();
@@ -78,6 +86,8 @@ public class MainActivity extends Activity {
     private void newPage(String title) {
         handler.removeCallbacksAndMessages(null);
         setTorch(false);
+        stopSensor();
+        sensorListener = null;
         getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         ScrollView scroll = new ScrollView(this);
         scroll.setFitsSystemWindows(true);
@@ -153,8 +163,9 @@ public class MainActivity extends Activity {
 
     // ---------- navigation ----------
     private static final String[] ICONS = {"🧮", "📏", "🔦", "⏱️", "⏲️", "🔢", "🧾", "⚖️", "🎂", "🏷️",
-        "🎲", "🔑", "🔤", "📝", "🌾", "🪙", "📅", "🤲"};
-    private static final int[] ORDER = {14, 15, 16, 17, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13};
+        "🎲", "🔑", "🔤", "📝", "🌾", "🪙", "📅", "🤲",
+        "🏦", "💰", "💡", "🧭", "📐", "📒"};
+    private static final int[] ORDER = {23, 20, 18, 19, 14, 15, 16, 17, 21, 22, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13};
 
     private void showHome() {
         newPage(null);
@@ -296,13 +307,20 @@ public class MainActivity extends Activity {
             case 14: land(); break;
             case 15: gold(); break;
             case 16: banglaDate(); break;
-            default: zakat();
+            case 17: zakat(); break;
+            case 18: emi(); break;
+            case 19: savings(); break;
+            case 20: electricity(); break;
+            case 21: compass(); break;
+            case 22: level(); break;
+            default: ledger();
         }
     }
     @Override public void onBackPressed() {
         if (home) super.onBackPressed(); else showHome();
     }
-    @Override protected void onStop() { super.onStop(); setTorch(false); }
+    @Override protected void onStop() { super.onStop(); setTorch(false); stopSensor(); }
+    @Override protected void onStart() { super.onStart(); startSensor(); }
     @Override protected void onDestroy() { handler.removeCallbacksAndMessages(null); super.onDestroy(); }
 
     // ---------- tools ----------
@@ -626,5 +644,191 @@ public class MainActivity extends Activity {
                     + (net >= nisab ? "যাকাত: " + money(Bd.zakat(net, nisab)) + " টাকা" : "যাকাত ফরজ হয়নি"));
             } catch (NumberFormatException e) { out.setText("রুপার দাম লিখুন"); }
         });
+    }
+
+    // ---------- money ----------
+    private void emi() {
+        EditText loan = number("ঋণের পরিমাণ (টাকা)"), rate = number("বার্ষিক সুদ %"), months = number("মেয়াদ (মাস)");
+        TextView out = label("", 22);
+        button("হিসাব করুন", () -> {
+            try {
+                double p = val(loan), r = val(rate), n = val(months);
+                if (p <= 0 || r < 0 || n < 1) { out.setText("সঠিক সংখ্যা লিখুন"); return; }
+                double monthly = Bd.emi(p, r, n);
+                out.setText("মাসিক কিস্তি: " + money(monthly) + " টাকা\nমোট পরিশোধ: " + money(monthly * n)
+                    + " টাকা\nমোট সুদ: " + money(monthly * n - p) + " টাকা");
+            } catch (NumberFormatException e) { out.setText("সব ঘর পূরণ করুন"); }
+        });
+        label("আনুমানিক হিসাব। ব্যাংকের ফি ও নিয়ম অনুযায়ী পার্থক্য হতে পারে।", 13);
+    }
+
+    private void savings() {
+        EditText deposit = number("মাসিক জমা (টাকা)"), rate = number("বার্ষিক মুনাফা %"), months = number("মেয়াদ (মাস)");
+        TextView out = label("", 22);
+        button("হিসাব করুন", () -> {
+            try {
+                double d = val(deposit), r = val(rate), n = val(months);
+                if (d <= 0 || r < 0 || n < 1) { out.setText("সঠিক সংখ্যা লিখুন"); return; }
+                double total = Bd.savings(d, r, n);
+                out.setText("মোট জমা: " + money(d * n) + " টাকা\nমুনাফা: " + money(total - d * n)
+                    + " টাকা\nমেয়াদ শেষে: " + money(total) + " টাকা");
+            } catch (NumberFormatException e) { out.setText("সব ঘর পূরণ করুন"); }
+        });
+        label("আনুমানিক হিসাব। কর ও চার্জ বাদ দেওয়া হয়নি।", 13);
+    }
+
+    private void electricity() {
+        label("আবাসিক (LT-A) রেট, জুন ২০২৬ থেকে। রেট বদলালে অ্যাপ আপডেট করতে হবে।", 14);
+        EditText units = number("ব্যবহৃত ইউনিট"), load = number("অনুমোদিত লোড (কিলোওয়াট)"),
+            rent = number("মিটার ভাড়া, টাকা (না থাকলে খালি রাখুন)");
+        TextView out = label("", 22);
+        button("হিসাব করুন", () -> {
+            try {
+                double u = val(units), kw = val(load);
+                if (u < 0 || kw < 0) { out.setText("সঠিক সংখ্যা লিখুন"); return; }
+                double energy = Bd.energyCharge(u), demand = kw * Bd.DEMAND_PER_KW, meter = opt(rent);
+                double vat = (energy + demand + meter) * 0.05;
+                out.setText("ইউনিটের দাম: " + money(energy) + "\nডিমান্ড চার্জ: " + money(demand)
+                    + "\nমিটার ভাড়া: " + money(meter) + "\nভ্যাট ৫%: " + money(vat)
+                    + "\nমোট: " + money(energy + demand + meter + vat) + " টাকা");
+            } catch (NumberFormatException e) { out.setText("ইউনিট ও লোড লিখুন"); }
+        });
+    }
+
+    // ---------- sensors ----------
+    private SensorEventListener sensorListener;
+    private int sensorType;
+
+    private void startSensor() {
+        if (sensorListener == null) return;
+        SensorManager m = (SensorManager) getSystemService(SENSOR_SERVICE);
+        m.registerListener(sensorListener, m.getDefaultSensor(sensorType), SensorManager.SENSOR_DELAY_UI);
+    }
+    private void stopSensor() {
+        if (sensorListener != null)
+            ((SensorManager) getSystemService(SENSOR_SERVICE)).unregisterListener(sensorListener);
+    }
+    private boolean useSensor(int type, java.util.function.Consumer<float[]> onValues) {
+        if (((SensorManager) getSystemService(SENSOR_SERVICE)).getDefaultSensor(type) == null) return false;
+        sensorType = type;
+        sensorListener = new SensorEventListener() {
+            public void onSensorChanged(SensorEvent e) { onValues.accept(e.values); }
+            public void onAccuracyChanged(Sensor s, int accuracy) {}
+        };
+        startSensor();
+        return true;
+    }
+
+    private void compass() {
+        TextView reading = label("", 26);
+        reading.setGravity(Gravity.CENTER);
+        TextView needle = label("⬆\nউ", 64);
+        needle.setGravity(Gravity.CENTER);
+        needle.setTextColor(accent());
+        String[] names = {"উত্তর", "উত্তর-পূর্ব", "পূর্ব", "দক্ষিণ-পূর্ব", "দক্ষিণ", "দক্ষিণ-পশ্চিম", "পশ্চিম", "উত্তর-পশ্চিম"};
+        float[] matrix = new float[9], angles = new float[3];
+        boolean ok = useSensor(Sensor.TYPE_ROTATION_VECTOR, v -> {
+            SensorManager.getRotationMatrixFromVector(matrix, v);
+            SensorManager.getOrientation(matrix, angles);
+            int deg = (int) Math.round((Math.toDegrees(angles[0]) + 360) % 360) % 360;
+            reading.setText(deg + "° " + names[(int) Math.round(deg / 45.0) % 8]);
+            needle.setRotation(-deg);
+        });
+        label(ok ? "ফোন সমতল রাখুন। চুম্বক বা ধাতু থেকে দূরে থাকুন।" : "এই ফোনে কম্পাস সেন্সর নেই", 14);
+    }
+
+    private void level() {
+        TextView reading = label("", 24);
+        reading.setGravity(Gravity.CENTER);
+        FrameLayout area = new FrameLayout(this);
+        GradientDrawable ring = new GradientDrawable();
+        ring.setShape(GradientDrawable.OVAL);
+        ring.setStroke(dp(3), accent());
+        area.setBackground(ring);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(260), dp(260));
+        lp.gravity = Gravity.CENTER_HORIZONTAL;
+        page.addView(area, lp);
+        View bubble = new View(this);
+        GradientDrawable dot = new GradientDrawable();
+        dot.setShape(GradientDrawable.OVAL);
+        dot.setColor(accent());
+        bubble.setBackground(dot);
+        area.addView(bubble, new FrameLayout.LayoutParams(dp(44), dp(44), Gravity.CENTER));
+        boolean ok = useSensor(Sensor.TYPE_ACCELEROMETER, v -> {
+            double x = Math.toDegrees(Math.atan2(v[0], Math.hypot(v[1], v[2])));
+            double y = Math.toDegrees(Math.atan2(v[1], Math.hypot(v[0], v[2])));
+            reading.setText(String.format(Locale.US, "X %.1f°   Y %.1f°", x, y));
+            // the bubble drifts towards the raised side
+            bubble.setTranslationX((float) Math.max(-1, Math.min(1, x / 30)) * dp(100));
+            bubble.setTranslationY((float) -Math.max(-1, Math.min(1, y / 30)) * dp(100));
+        });
+        label(ok ? "সমান হলে গোলকটি মাঝখানে থাকবে।" : "এই ফোনে সেন্সর নেই", 14);
+    }
+
+    // ---------- debt ledger ----------
+    private void ledger() {
+        EditText name = input("নাম", InputType.TYPE_CLASS_TEXT), amount = number("টাকার পরিমাণ");
+        TextView total = label("", 20);
+        LinearLayout list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        java.util.function.Consumer<Boolean> add = owedToMe -> {
+            try {
+                String who = name.getText().toString().trim();
+                double a = val(amount);
+                if (who.isEmpty() || a <= 0) { total.setText("নাম ও সঠিক পরিমাণ লিখুন"); return; }
+                JSONArray entries = entries();
+                entries.put(new JSONObject().put("name", who).put("amount", a).put("mine", owedToMe)
+                    .put("date", new SimpleDateFormat("dd/MM/yyyy", Locale.US).format(new java.util.Date())));
+                prefs.edit().putString("ledger", entries.toString()).apply();
+                name.setText("");
+                amount.setText("");
+                showEntries(list, total);
+            } catch (NumberFormatException e) { total.setText("টাকার পরিমাণ লিখুন"); }
+            catch (JSONException e) { total.setText("সেভ করা যায়নি"); }
+        };
+        button("পাবো (আমি দিয়েছি)", () -> add.accept(true));
+        button("দেবো (আমি নিয়েছি)", () -> add.accept(false));
+        page.addView(list);
+        showEntries(list, total);
+        button("তালিকা শেয়ার / ব্যাকআপ", () -> {
+            StringBuilder b = new StringBuilder("ToolX দেনা-পাওনা\n");
+            JSONArray entries = entries();
+            for (int i = 0; i < entries.length(); i++) b.append(describe(entries.optJSONObject(i))).append('\n');
+            startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND).setType("text/plain")
+                .putExtra(Intent.EXTRA_TEXT, b.toString()), "শেয়ার"));
+        });
+    }
+    private JSONArray entries() {
+        try { return new JSONArray(prefs.getString("ledger", "[]")); }
+        catch (JSONException e) { return new JSONArray(); }
+    }
+    private static String describe(JSONObject o) {
+        return o.optString("name") + " — " + money(o.optDouble("amount"))
+            + (o.optBoolean("mine") ? " টাকা পাবো" : " টাকা দেবো") + " (" + o.optString("date") + ")";
+    }
+    private void showEntries(LinearLayout list, TextView total) {
+        list.removeAllViews();
+        JSONArray entries = entries();
+        double get = 0, give = 0;
+        for (int i = entries.length() - 1; i >= 0; i--) {
+            JSONObject o = entries.optJSONObject(i);
+            if (o.optBoolean("mine")) get += o.optDouble("amount"); else give += o.optDouble("amount");
+            final int index = i;
+            TextView row = new TextView(this);
+            row.setText(describe(o) + "   ✕");
+            row.setTextSize(17 * scale());
+            row.setPadding(0, dp(12), 0, dp(12));
+            row.setOnClickListener(v -> new AlertDialog.Builder(this)
+                .setMessage("এই হিসাবটি মুছবেন?\n" + describe(o))
+                .setPositiveButton("মুছুন", (d, w) -> {
+                    JSONArray current = entries();
+                    current.remove(index);
+                    prefs.edit().putString("ledger", current.toString()).apply();
+                    showEntries(list, total);
+                })
+                .setNegativeButton("থাক", null).show());
+            list.addView(row);
+        }
+        total.setText("মোট পাবো: " + money(get) + " টাকা\nমোট দেবো: " + money(give) + " টাকা");
     }
 }

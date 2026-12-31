@@ -12,6 +12,32 @@ public final class Bd {
     private static final String[] MONTHS = {"বৈশাখ", "জ্যৈষ্ঠ", "আষাঢ়", "শ্রাবণ", "ভাদ্র", "আশ্বিন",
         "কার্তিক", "অগ্রহায়ণ", "পৌষ", "মাঘ", "ফাল্গুন", "চৈত্র"};
 
+    // BERC residential LT-A rates, from the June 2026 billing month
+    public static final double DEMAND_PER_KW = 42;
+    private static final double[] SLAB_END = {75, 200, 300, 400, 600, Double.MAX_VALUE};
+    private static final double[] SLAB_RATE = {5.26, 8.50, 9.10, 9.62, 15.01, 17.35};
+
+    public static double energyCharge(double units) {
+        if (units <= 50) return units * 4.63; // lifeline rate
+        double total = 0, start = 0;
+        for (int i = 0; i < SLAB_END.length && units > start; i++) {
+            total += (Math.min(units, SLAB_END[i]) - start) * SLAB_RATE[i];
+            start = SLAB_END[i];
+        }
+        return total;
+    }
+
+    public static double emi(double loan, double yearlyPercent, double months) {
+        double r = yearlyPercent / 1200;
+        return r == 0 ? loan / months : loan * r / (1 - Math.pow(1 + r, -months));
+    }
+
+    /** Deposit at the start of each month, compounded monthly. */
+    public static double savings(double deposit, double yearlyPercent, double months) {
+        double r = yearlyPercent / 1200;
+        return r == 0 ? deposit * months : deposit * (Math.pow(1 + r, months) - 1) / r * (1 + r);
+    }
+
     public static double zakat(double net, double nisab) { return net >= nisab ? net * 0.025 : 0; }
 
     /** Revised Bangladesh calendar (2019): 1 Boishakh is 14 April. */

@@ -1,0 +1,455 @@
+package com.toolx.app;
+
+import android.app.Activity;
+import android.content.*;
+import android.content.ClipboardManager;
+import android.hardware.camera2.*;
+import android.os.*;
+import android.media.*;
+import android.text.*;
+import android.text.InputType;
+import android.view.*;
+import android.widget.*;
+import java.security.SecureRandom;
+import java.time.*;
+import java.util.Calendar;
+import java.util.GregorianCalendar;
+import java.util.Locale;
+
+public class MainActivity extends Activity {
+    private static final String[] TOOLS = {"ক্যালকুলেটর", "একক রূপান্তর", "টর্চ", "স্টপওয়াচ",
+        "টাইমার", "গণনা যন্ত্র", "বিল ভাগ", "বিএমআই", "বয়স হিসাব", "ডিসকাউন্ট",
+        "ছক্কা ও কয়েন", "পাসওয়ার্ড তৈরি", "শব্দ গণনা", "নোট",
+        "জমির হিসাব", "সোনার হিসাব", "বাংলা তারিখ", "যাকাত হিসাব"};
+
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private final SecureRandom random = new SecureRandom();
+    private LinearLayout page;
+    private SharedPreferences prefs;
+    private boolean home = true, torch = false;
+    private String torchId;
+
+    @Override protected void onCreate(Bundle state) {
+        super.onCreate(state);
+        prefs = getSharedPreferences("toolx", MODE_PRIVATE);
+        showHome();
+    }
+
+    // ---------- helpers ----------
+    private int dp(int v) { return (int) (v * getResources().getDisplayMetrics().density); }
+
+    private void newPage(String title) {
+        handler.removeCallbacksAndMessages(null);
+        setTorch(false);
+        getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFitsSystemWindows(true);
+        page = new LinearLayout(this);
+        page.setOrientation(LinearLayout.VERTICAL);
+        page.setPadding(dp(16), dp(16), dp(16), dp(16));
+        scroll.addView(page);
+        setContentView(scroll);
+        label(title, 28);
+    }
+    private TextView label(String text, int size) {
+        TextView t = new TextView(this);
+        t.setText(text);
+        t.setTextSize(size);
+        t.setPadding(0, dp(8), 0, dp(8));
+        page.addView(t);
+        return t;
+    }
+    private Button button(String text, Runnable action) {
+        Button b = new Button(this);
+        b.setText(text);
+        b.setAllCaps(false);
+        b.setOnClickListener(v -> action.run());
+        page.addView(b);
+        return b;
+    }
+    private EditText input(String hint, int type) {
+        EditText e = new EditText(this);
+        e.setHint(hint);
+        e.setInputType(type);
+        page.addView(e);
+        return e;
+    }
+    private EditText number(String hint) {
+        return input(hint, InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL
+            | InputType.TYPE_NUMBER_FLAG_SIGNED);
+    }
+    private static double val(EditText e) { return Double.parseDouble(e.getText().toString().trim()); }
+    private static String fmt(double d) {
+        if (Double.isNaN(d) || Double.isInfinite(d)) return "ভুল";
+        return new java.math.BigDecimal(d).round(new java.math.MathContext(10))
+            .stripTrailingZeros().toPlainString();
+    }
+    private void onChange(EditText e, Runnable r) {
+        e.addTextChangedListener(new TextWatcher() {
+            public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
+            public void onTextChanged(CharSequence s, int a, int b, int c) {}
+            public void afterTextChanged(Editable s) { r.run(); }
+        });
+    }
+
+    // ---------- navigation ----------
+    private void showHome() {
+        newPage("ToolX");
+        home = true;
+        for (int n : new int[]{14, 15, 16, 17, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13}) {
+            button(TOOLS[i], () -> open(n));
+        }
+    }
+    private void open(int n) {
+        newPage(TOOLS[n]);
+        home = false;
+        switch (n) {
+            case 0: calculator(); break;
+            case 1: converter(); break;
+            case 2: flashlight(); break;
+            case 3: stopwatch(); break;
+            case 4: timer(); break;
+            case 5: counter(); break;
+            case 6: bill(); break;
+            case 7: bmi(); break;
+            case 8: age(); break;
+            case 9: discount(); break;
+            case 10: dice(); break;
+            case 11: password(); break;
+            case 12: words(); break;
+            case 13: notes(); break;
+            case 14: land(); break;
+            case 15: gold(); break;
+            case 16: banglaDate(); break;
+            default: zakat();
+        }
+    }
+    @Override public void onBackPressed() {
+        if (home) super.onBackPressed(); else showHome();
+    }
+    @Override protected void onStop() { super.onStop(); setTorch(false); }
+    @Override protected void onDestroy() { handler.removeCallbacksAndMessages(null); super.onDestroy(); }
+
+    // ---------- tools ----------
+    private void calculator() {
+        TextView screen = label("", 32);
+        screen.setGravity(Gravity.END);
+        final StringBuilder exp = new StringBuilder();
+        GridLayout grid = new GridLayout(this);
+        grid.setColumnCount(4);
+        page.addView(grid);
+        int width = (getResources().getDisplayMetrics().widthPixels - dp(32)) / 4;
+        for (String key : "C ( ) / 7 8 9 * 4 5 6 - 1 2 3 + 0 . % = ⌫".split(" ")) {
+            Button b = new Button(this);
+            b.setText(key);
+            b.setTextSize(20);
+            b.setOnClickListener(v -> {
+                if (key.equals("C")) exp.setLength(0);
+                else if (key.equals("⌫")) { if (exp.length() > 0) exp.setLength(exp.length() - 1); }
+                else if (key.equals("=")) {
+                    try {
+                        String r = fmt(Calc.eval(exp.toString()));
+                        exp.setLength(0);
+                        if (!r.equals("ভুল")) exp.append(r);
+                        screen.setText(r);
+                    } catch (RuntimeException ex) { screen.setText("ভুল"); }
+                    return;
+                } else exp.append(key);
+                screen.setText(exp);
+            });
+            grid.addView(b, new ViewGroup.LayoutParams(width, dp(64)));
+        }
+    }
+
+    private void converter() {
+        // {name, factor to the base unit of its group, group}
+        final String[][] u = {
+            {"মিটার", "1", "L"}, {"কিলোমিটার", "1000", "L"}, {"সেন্টিমিটার", "0.01", "L"},
+            {"ইঞ্চি", "0.0254", "L"}, {"ফুট", "0.3048", "L"}, {"মাইল", "1609.344", "L"},
+            {"কেজি", "1", "W"}, {"গ্রাম", "0.001", "W"}, {"পাউন্ড", "0.45359237", "W"},
+            {"সেলসিয়াস", "1", "T"}, {"ফারেনহাইট", "1", "T"}};
+        String[] names = new String[u.length];
+        for (int i = 0; i < u.length; i++) names[i] = u[i][0];
+        EditText in = number("মান");
+        label("থেকে", 16);
+        Spinner from = spinner(names);
+        label("এতে", 16);
+        Spinner to = spinner(names);
+        TextView out = label("", 28);
+        Runnable run = () -> {
+            try {
+                String[] a = u[from.getSelectedItemPosition()], b = u[to.getSelectedItemPosition()];
+                if (!a[2].equals(b[2])) { out.setText("একই ধরনের একক বাছুন"); return; }
+                double x = val(in);
+                if (a[2].equals("T")) {
+                    double c = a[0].equals("সেলসিয়াস") ? x : (x - 32) * 5 / 9;
+                    x = b[0].equals("সেলসিয়াস") ? c : c * 9 / 5 + 32;
+                } else x = x * Double.parseDouble(a[1]) / Double.parseDouble(b[1]);
+                out.setText(fmt(x) + " " + b[0]);
+            } catch (NumberFormatException e) { out.setText(""); }
+        };
+        onChange(in, run);
+        AdapterView.OnItemSelectedListener l = new AdapterView.OnItemSelectedListener() {
+            public void onItemSelected(AdapterView<?> p, View v, int pos, long id) { run.run(); }
+            public void onNothingSelected(AdapterView<?> p) {}
+        };
+        from.setOnItemSelectedListener(l);
+        to.setOnItemSelectedListener(l);
+    }
+    private Spinner spinner(String[] items) {
+        Spinner s = new Spinner(this);
+        s.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, items));
+        page.addView(s);
+        return s;
+    }
+
+    private void flashlight() {
+        TextView status = label("বন্ধ", 24);
+        button("চালু / বন্ধ", () -> {
+            if (setTorch(!torch)) status.setText(torch ? "চালু" : "বন্ধ");
+            else status.setText("টর্চ পাওয়া যায়নি");
+        });
+    }
+    private boolean setTorch(boolean on) {
+        if (!on && !torch) return true;
+        try {
+            CameraManager m = (CameraManager) getSystemService(Context.CAMERA_SERVICE);
+            if (torchId == null) for (String id : m.getCameraIdList()) {
+                if (Boolean.TRUE.equals(m.getCameraCharacteristics(id)
+                        .get(CameraCharacteristics.FLASH_INFO_AVAILABLE))) { torchId = id; break; }
+            }
+            if (torchId == null) return false;
+            m.setTorchMode(torchId, on);
+            torch = on;
+            return true;
+        } catch (CameraAccessException | IllegalArgumentException e) { return false; }
+    }
+
+    private void stopwatch() {
+        TextView t = label("00:00.0", 48);
+        final long[] start = {0}, saved = {0};
+        final boolean[] on = {false};
+        Runnable tick = new Runnable() {
+            public void run() {
+                long ms = saved[0] + (on[0] ? SystemClock.elapsedRealtime() - start[0] : 0);
+                t.setText(String.format(Locale.US, "%02d:%02d.%d", ms / 60000, ms / 1000 % 60, ms / 100 % 10));
+                if (on[0]) handler.postDelayed(this, 100);
+            }
+        };
+        button("শুরু / বিরতি", () -> {
+            handler.removeCallbacks(tick);
+            if (on[0]) saved[0] += SystemClock.elapsedRealtime() - start[0];
+            else start[0] = SystemClock.elapsedRealtime();
+            on[0] = !on[0];
+            tick.run();
+        });
+        button("রিসেট", () -> { handler.removeCallbacks(tick); on[0] = false; saved[0] = 0; tick.run(); });
+    }
+
+    private void timer() {
+        label("টাইমার চলাকালে এই পাতা খোলা রাখুন।", 14);
+        EditText min = number("মিনিট");
+        TextView t = label("00:00", 48);
+        final long[] end = {0};
+        Runnable tick = new Runnable() {
+            public void run() {
+                long left = Math.max(0, end[0] - SystemClock.elapsedRealtime());
+                long sec = (left + 999) / 1000;
+                t.setText(String.format(Locale.US, "%02d:%02d", sec / 60, sec % 60));
+                if (left > 0) handler.postDelayed(this, 200);
+                else {
+                    new ToneGenerator(AudioManager.STREAM_ALARM, 100)
+                        .startTone(ToneGenerator.TONE_CDMA_ALERT_CALL_GUARD, 2000);
+                    getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                }
+            }
+        };
+        button("শুরু", () -> {
+            try {
+                double m = val(min);
+                if (m <= 0) return;
+                handler.removeCallbacks(tick);
+                end[0] = SystemClock.elapsedRealtime() + (long) (m * 60000);
+                getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                tick.run();
+            } catch (NumberFormatException e) { t.setText("মিনিট লিখুন"); }
+        });
+        button("থামান", () -> {
+            handler.removeCallbacks(tick);
+            t.setText("00:00");
+            getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        });
+    }
+
+    private void counter() {
+        TextView t = label(String.valueOf(prefs.getInt("count", 0)), 64);
+        java.util.function.IntConsumer set = n -> {
+            prefs.edit().putInt("count", n).apply();
+            t.setText(String.valueOf(n));
+        };
+        button("+1", () -> set.accept(prefs.getInt("count", 0) + 1));
+        button("-1", () -> set.accept(prefs.getInt("count", 0) - 1));
+        button("রিসেট", () -> set.accept(0));
+    }
+
+    private void bill() {
+        EditText total = number("মোট বিল"), tip = number("টিপ % (না দিলেও চলে)"), people = number("কতজন");
+        TextView out = label("", 24);
+        button("ভাগ করুন", () -> {
+            try {
+                double extra = tip.length() == 0 ? 0 : val(tip), p = val(people);
+                if (p < 1) { out.setText("কমপক্ষে ১ জন"); return; }
+                out.setText("প্রত্যেকে দেবে " + String.format(Locale.US, "%.2f", val(total) * (1 + extra / 100) / p));
+            } catch (NumberFormatException e) { out.setText("বিল ও জনসংখ্যা লিখুন"); }
+        });
+    }
+
+    private void bmi() {
+        EditText kg = number("ওজন (কেজি)"), cm = number("উচ্চতা (সেমি)");
+        TextView out = label("", 24);
+        button("হিসাব করুন", () -> {
+            try {
+                double m = val(cm) / 100, w = val(kg);
+                if (m <= 0 || w <= 0) { out.setText("শূন্যের বড় সংখ্যা লিখুন"); return; }
+                out.setText("বিএমআই " + String.format(Locale.US, "%.1f", w / (m * m)));
+            } catch (NumberFormatException e) { out.setText("দুটি ঘরই পূরণ করুন"); }
+        });
+    }
+
+    private void age() {
+        DatePicker picker = new DatePicker(this);
+        picker.setMaxDate(System.currentTimeMillis());
+        page.addView(picker);
+        TextView out = label("", 24);
+        button("হিসাব করুন", () -> {
+            // java.time needs Android 8
+            if (Build.VERSION.SDK_INT < 26) { out.setText("Android 8 বা নতুন ফোন লাগবে"); return; }
+            Period p = Period.between(LocalDate.of(picker.getYear(), picker.getMonth() + 1,
+                picker.getDayOfMonth()), LocalDate.now());
+            out.setText(p.getYears() + " বছর, " + p.getMonths() + " মাস, " + p.getDays() + " দিন");
+        });
+    }
+
+    private void discount() {
+        EditText price = number("দাম"), off = number("ডিসকাউন্ট %");
+        TextView out = label("", 24);
+        button("হিসাব করুন", () -> {
+            try {
+                double p = val(price), save = p * val(off) / 100;
+                out.setText(String.format(Locale.US, "দিতে হবে %.2f\nবাঁচলো %.2f", p - save, save));
+            } catch (NumberFormatException e) { out.setText("দুটি ঘরই পূরণ করুন"); }
+        });
+    }
+
+    private void dice() {
+        TextView out = label("-", 64);
+        button("ছক্কা ফেলুন", () -> out.setText(String.valueOf(random.nextInt(6) + 1)));
+        button("কয়েন টস", () -> out.setText(random.nextBoolean() ? "হেড" : "টেল"));
+    }
+
+    private void password() {
+        TextView out = label("", 22);
+        out.setTextIsSelectable(true);
+        String chars = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789!@#$%&*?";
+        button("তৈরি করুন (১৬ অক্ষর)", () -> {
+            StringBuilder b = new StringBuilder();
+            for (int i = 0; i < 16; i++) b.append(chars.charAt(random.nextInt(chars.length())));
+            out.setText(b);
+        });
+        button("কপি", () -> {
+            if (out.length() == 0) return;
+            ((ClipboardManager) getSystemService(CLIPBOARD_SERVICE))
+                .setPrimaryClip(ClipData.newPlainText("password", out.getText()));
+        });
+    }
+
+    private void words() {
+        EditText in = input("লিখুন বা পেস্ট করুন",
+            InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+        TextView out = label("০ শব্দ, ০ অক্ষর", 20);
+        onChange(in, () -> {
+            String s = in.getText().toString().trim();
+            out.setText((s.isEmpty() ? 0 : s.split("\\s+").length) + " শব্দ, " + in.length() + " অক্ষর");
+        });
+    }
+
+    private void notes() {
+        label("নিজে থেকেই সেভ হয়।", 14);
+        EditText in = input("এখানে লিখুন",
+            InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+        in.setMinLines(10);
+        in.setGravity(Gravity.TOP);
+        in.setText(prefs.getString("note", ""));
+        onChange(in, () -> prefs.edit().putString("note", in.getText().toString()).apply());
+    }
+
+    // ---------- Bangladesh tools ----------
+    private static String money(double d) { return String.format(Locale.US, "%,.2f", d); }
+    private static double opt(EditText e) { return e.length() == 0 ? 0 : val(e); }
+
+    private void land() {
+        label("আঞ্চলিক মাপ ভিন্ন হতে পারে। এখানে ১ কাঠা = ৭২০ বর্গফুট ধরা হয়েছে।", 14);
+        EditText in = number("পরিমাণ");
+        Spinner from = spinner(Bd.LAND_NAMES);
+        TextView out = label("", 20);
+        Runnable run = () -> {
+            try {
+                double sqft = val(in) * Bd.LAND_SQFT[from.getSelectedItemPosition()];
+                StringBuilder b = new StringBuilder();
+                for (int i = 0; i < Bd.LAND_NAMES.length; i++)
+                    b.append(Bd.LAND_NAMES[i]).append(": ").append(fmt(sqft / Bd.LAND_SQFT[i])).append('\n');
+                out.setText(b);
+            } catch (NumberFormatException e) { out.setText(""); }
+        };
+        onChange(in, run);
+        from.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            public void onItemSelected(AdapterView<?> p, View v, int pos, long id) { run.run(); }
+            public void onNothingSelected(AdapterView<?> p) {}
+        });
+    }
+
+    private void gold() {
+        label("১ ভরি = ১৬ আনা = ৯৬ রতি = ১১.৬৬৪ গ্রাম", 14);
+        EditText price = number("প্রতি ভরির আজকের দাম (টাকা)"), vori = number("ভরি"),
+            ana = number("আনা"), roti = number("রতি"),
+            making = number("মজুরি, মোট টাকা (না দিলেও চলে)"), vat = number("ভ্যাট % (না দিলেও চলে)");
+        TextView out = label("", 22);
+        button("হিসাব করুন", () -> {
+            try {
+                double w = opt(vori) + opt(ana) / 16 + opt(roti) / 96;
+                double metal = w * val(price);
+                double total = (metal + opt(making)) * (1 + opt(vat) / 100);
+                out.setText("ওজন: " + fmt(w * Bd.GRAM_PER_VORI) + " গ্রাম\nসোনার দাম: " + money(metal)
+                    + " টাকা\nমোট: " + money(total) + " টাকা");
+            } catch (NumberFormatException e) { out.setText("দাম ও ওজন লিখুন"); }
+        });
+    }
+
+    private void banglaDate() {
+        label(Bd.banglaDate(Calendar.getInstance()), 28);
+        label("অন্য তারিখ দেখুন:", 16);
+        DatePicker picker = new DatePicker(this);
+        page.addView(picker);
+        TextView out = label("", 24);
+        button("দেখুন", () -> out.setText(Bd.banglaDate(
+            new GregorianCalendar(picker.getYear(), picker.getMonth(), picker.getDayOfMonth()))));
+    }
+
+    private void zakat() {
+        label("এক চান্দ্র বছর মালিকানায় থাকা সম্পদের হিসাব দিন। নিসাব ধরা হয়েছে ৫২.৫ ভরি রুপার দাম। "
+            + "আপনার ক্ষেত্রে সঠিক বিধান জানতে আলেমের পরামর্শ নিন।", 14);
+        EditText silverPrice = number("প্রতি ভরি রুপার দাম (টাকা)"), cash = number("নগদ ও ব্যাংকের টাকা"),
+            metals = number("সোনা ও রুপার বর্তমান মূল্য"), goods = number("ব্যবসার পণ্যের মূল্য"),
+            owed = number("পাওনা টাকা (ফেরত পাওয়ার আশা আছে)"), debt = number("পরিশোধযোগ্য ঋণ");
+        TextView out = label("", 22);
+        button("হিসাব করুন", () -> {
+            try {
+                double nisab = val(silverPrice) * 52.5;
+                if (nisab <= 0) { out.setText("রুপার সঠিক দাম লিখুন"); return; }
+                double net = opt(cash) + opt(metals) + opt(goods) + opt(owed) - opt(debt);
+                out.setText("নিসাব: " + money(nisab) + " টাকা\nনিট সম্পদ: " + money(net) + " টাকা\n"
+                    + (net >= nisab ? "যাকাত: " + money(Bd.zakat(net, nisab)) + " টাকা" : "যাকাত ফরজ হয়নি"));
+            } catch (NumberFormatException e) { out.setText("রুপার দাম লিখুন"); }
+        });
+    }
+}

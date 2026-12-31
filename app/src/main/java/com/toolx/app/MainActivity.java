@@ -97,7 +97,7 @@ public class MainActivity extends Activity {
         newPage("ToolX");
         home = true;
         for (int n : new int[]{14, 15, 16, 17, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13}) {
-            button(TOOLS[i], () -> open(n));
+            button(TOOLS[n], () -> open(n));
         }
     }
     private void open(int n) {

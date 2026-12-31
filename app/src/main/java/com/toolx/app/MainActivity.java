@@ -1,6 +1,9 @@
 package com.toolx.app;
 
 import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.res.ColorStateList;
+import android.content.res.Configuration;
 import android.content.*;
 import android.content.ClipboardManager;
 import android.hardware.camera2.*;
@@ -26,14 +29,38 @@ public class MainActivity extends Activity {
     private final SecureRandom random = new SecureRandom();
     private LinearLayout page;
     private SharedPreferences prefs;
-    private boolean home = true, torch = false;
+    private boolean home = true, torch = false, dark = false, inSettings = false;
+    private static final String[] THEMES = {"ফোনের মতো", "লাইট", "ডার্ক"};
+    private static final String[] COLOR_NAMES = {"সবুজ", "নীল", "বেগুনি", "কমলা"};
+    private static final int[] COLORS = {0xFF00796B, 0xFF1565C0, 0xFF6A1B9A, 0xFFE65100};
+    private static final String[] SIZE_NAMES = {"ছোট", "মাঝারি", "বড়"};
+    private static final float[] SIZES = {0.85f, 1f, 1.25f};
     private String torchId;
 
     @Override protected void onCreate(Bundle state) {
-        super.onCreate(state);
         prefs = getSharedPreferences("toolx", MODE_PRIVATE);
-        showHome();
+        dark = wantsDark(getResources().getConfiguration());
+        setTheme(dark ? android.R.style.Theme_Material_NoActionBar
+            : android.R.style.Theme_Material_Light_NoActionBar);
+        super.onCreate(state);
+        if (state != null && state.getBoolean("settings")) showSettings(); else showHome();
     }
+
+    @Override protected void onSaveInstanceState(Bundle out) {
+        super.onSaveInstanceState(out);
+        out.putBoolean("settings", inSettings);
+    }
+    @Override public void onConfigurationChanged(Configuration config) {
+        super.onConfigurationChanged(config);
+        if (wantsDark(config) != dark) recreate();
+    }
+    private boolean wantsDark(Configuration config) {
+        int choice = prefs.getInt("theme", 0);
+        if (choice != 0) return choice == 2;
+        return (config.uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
+    }
+    private int accent() { return COLORS[prefs.getInt("color", 0)]; }
+    private float scale() { return SIZES[prefs.getInt("size", 1)]; }
 
     // ---------- helpers ----------
     private int dp(int v) { return (int) (v * getResources().getDisplayMetrics().density); }
@@ -49,12 +76,15 @@ public class MainActivity extends Activity {
         page.setPadding(dp(16), dp(16), dp(16), dp(16));
         scroll.addView(page);
         setContentView(scroll);
-        label(title, 28);
+        inSettings = false;
+        // dark status bar icons on the light theme
+        getWindow().getDecorView().setSystemUiVisibility(dark ? 0 : View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);
+        label(title, 28).setTextColor(accent());
     }
     private TextView label(String text, int size) {
         TextView t = new TextView(this);
         t.setText(text);
-        t.setTextSize(size);
+        t.setTextSize(size * scale());
         t.setPadding(0, dp(8), 0, dp(8));
         page.addView(t);
         return t;
@@ -63,6 +93,9 @@ public class MainActivity extends Activity {
         Button b = new Button(this);
         b.setText(text);
         b.setAllCaps(false);
+        b.setTextSize(16 * scale());
+        b.setTextColor(0xFFFFFFFF);
+        b.setBackgroundTintList(ColorStateList.valueOf(accent()));
         b.setOnClickListener(v -> action.run());
         page.addView(b);
         return b;
@@ -97,8 +130,38 @@ public class MainActivity extends Activity {
         newPage("ToolX");
         home = true;
         for (int n : new int[]{14, 15, 16, 17, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13}) {
-            button(TOOLS[n], () -> open(n));
+            if (!prefs.getBoolean("hide" + n, false)) button(TOOLS[n], () -> open(n));
         }
+        button("⚙ সেটিংস", this::showSettings);
+    }
+    private void showSettings() {
+        newPage("সেটিংস");
+        home = false;
+        inSettings = true;
+        choice("থিম", "theme", 0, THEMES);
+        choice("রঙ", "color", 0, COLOR_NAMES);
+        choice("লেখার আকার", "size", 1, SIZE_NAMES);
+        label("হোম স্ক্রিনে যেসব টুল দেখাবে", 18);
+        for (int i = 0; i < TOOLS.length; i++) {
+            final int n = i;
+            CheckBox box = new CheckBox(this);
+            box.setText(TOOLS[n]);
+            box.setTextSize(16 * scale());
+            box.setChecked(!prefs.getBoolean("hide" + n, false));
+            box.setOnCheckedChangeListener((v, on) -> prefs.edit().putBoolean("hide" + n, !on).apply());
+            page.addView(box);
+        }
+    }
+    private void choice(String title, String key, int fallback, String[] names) {
+        label(title + ": " + names[prefs.getInt(key, fallback)], 18);
+        button(title + " বদলান", () -> new AlertDialog.Builder(this)
+            .setTitle(title)
+            .setSingleChoiceItems(names, prefs.getInt(key, fallback), (dialog, which) -> {
+                prefs.edit().putInt(key, which).apply();
+                dialog.dismiss();
+                inSettings = true;
+                recreate();
+            }).show());
     }
     private void open(int n) {
         newPage(TOOLS[n]);
